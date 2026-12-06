@@ -1,0 +1,181 @@
+#pragma once
+#include "../core/RegistrationModel.h"
+
+namespace buffreg::client {
+enum class BuffReadKind { Full, Simple, Record };
+// The native all-skill and attack-data helpers choose the column from the skill row.
+inline constexpr int NativeRowColumn = -2;
+struct BuffCastParameterSite {
+    SkillKey skill;
+    std::uintptr_t returnAddress;
+    BuffReadKind kind;
+    int column;
+    bool inEffectInitializer=false;
+    bool withoutActor=false;
+    int secondColumn=-1;
+    constexpr bool ReadsColumn(int value) const noexcept {
+        return column==value || column==NativeRowColumn || (secondColumn>=0 && secondColumn==value);
+    }
+};
+
+// Only calls inside the original skill cast. The game owns all effect formulas.
+inline constexpr BuffCastParameterSite BuffCastParameterSites[] = {
+    {{0, 38}, 0x2081a36, BuffReadKind::Full, 0},
+    {{0, 38}, 0x2081a9c, BuffReadKind::Full, 3},
+    {{0, 38}, 0x2081c59, BuffReadKind::Full, 1},
+    {{0, 38}, 0x2081c39, BuffReadKind::Simple, 4},
+    {{0, 38}, 0x2081b0b, BuffReadKind::Record, -1},
+    {{0, 40}, 0x2081ce7, BuffReadKind::Full, 0},
+    {{0, 40}, 0x2081e8c, BuffReadKind::Full, 0},
+    {{0, 40}, 0x2081eab, BuffReadKind::Full, 8},
+    {{0, 40}, 0x2081ecb, BuffReadKind::Full, 9},
+    {{0, 40}, 0x2081eea, BuffReadKind::Full, 10},
+    {{0, 40}, 0x1b1fa15, BuffReadKind::Full, 1, true},
+    {{0, 40}, 0x1b1fa92, BuffReadKind::Full, 2, true},
+    {{0, 40}, 0x1b1fb10, BuffReadKind::Full, 3, true},
+    {{0, 40}, 0x1b1fb8c, BuffReadKind::Full, 4, true, true},
+    {{0, 40}, 0x1b1fc0b, BuffReadKind::Full, 5, true},
+    {{0, 40}, 0x1b1fc88, BuffReadKind::Full, 6, true},
+    {{0, 40}, 0x1b1fd03, BuffReadKind::Full, 7, true, true},
+    {{0, 40}, 0x1b1fd80, BuffReadKind::Full, 12, true},
+    {{0, 40}, 0x1b1fe66, BuffReadKind::Full, 13, true, true},
+    {{0, 40}, 0x19d3d28, BuffReadKind::Full, NativeRowColumn, true},
+    {{0, 40}, 0x19d3ea4, BuffReadKind::Full, NativeRowColumn, true},
+    {{0, 40}, 0x19d3f45, BuffReadKind::Full, NativeRowColumn, true},
+    {{0, 52}, 0x19c42b0, BuffReadKind::Full, NativeRowColumn, true},
+    {{0, 52}, 0x2082497, BuffReadKind::Full, 1},
+    {{0, 52}, 0x208256b, BuffReadKind::Full, 3},
+    {{0, 52}, 0x208258c, BuffReadKind::Full, 2},
+    {{0, 52}, 0x20825ad, BuffReadKind::Full, 1},
+    {{0, 52}, 0x2082641, BuffReadKind::Full, 5},
+    {{0, 52}, 0x208265e, BuffReadKind::Full, 4},
+    {{11, 14}, 0xd5be48, BuffReadKind::Simple, 0, true},
+    {{11, 14}, 0xd5be57, BuffReadKind::Simple, 1, true},
+    {{11, 14}, 0xd5be67, BuffReadKind::Simple, 2, true},
+    {{11, 14}, 0xd5be77, BuffReadKind::Simple, 3, true},
+    {{11, 84}, 0xd28bc8, BuffReadKind::Simple, 0, true},
+    {{11, 84}, 0xd288e7, BuffReadKind::Simple, 1, true},
+    {{11, 84}, 0xd28994, BuffReadKind::Simple, 2, true},
+    {{11, 84}, 0xd28a3c, BuffReadKind::Simple, 3, true},
+    {{11, 84}, 0xd28b51, BuffReadKind::Simple, 4, true},
+    {{7, 36}, 0x1e24946, BuffReadKind::Full, 0, true},
+    {{7, 36}, 0x1e24968, BuffReadKind::Full, 3, true},
+    {{7, 37}, 0x1e237a9, BuffReadKind::Full, 0, true},
+    {{7, 37}, 0x1e237cb, BuffReadKind::Full, 1, true},
+    {{7, 37}, 0x1e238c8, BuffReadKind::Full, 2, true},
+    {{1, 37}, 0x1ea3415, BuffReadKind::Full, 0},
+    {{1, 37}, 0x1ea3437, BuffReadKind::Full, 1},
+    {{1, 37}, 0x1ea35cb, BuffReadKind::Simple, 2},
+    {{1, 38}, 0x1ea3753, BuffReadKind::Full, 0},
+    {{1, 38}, 0x1ea3775, BuffReadKind::Full, 1},
+    {{1, 38}, 0x1ea3798, BuffReadKind::Full, 2},
+    {{1, 38}, 0x1ea37f7, BuffReadKind::Full, 3},
+    {{1, 38}, 0x19c42b0, BuffReadKind::Full, NativeRowColumn, true},
+    {{2, 60}, 0x54d8e7d, BuffReadKind::Full, 0, true},
+    {{2, 60}, 0x5560c2c, BuffReadKind::Full, 1, true},
+    {{2, 62}, 0x54d8e7d, BuffReadKind::Full, 0, true},
+    {{2, 62}, 0x549f3ff, BuffReadKind::Full, 1, true},
+    // Current PVF: col1 accuracy, col2 attack; native CBC reads both.
+    {{2, 62}, 0x204879e, BuffReadKind::Full, 2, true},
+    {{2, 46}, 0x55399e2, BuffReadKind::Full, 0, true},
+    {{2, 46}, 0x1ee63b7, BuffReadKind::Full, 4, true},
+    {{2, 46}, 0x55755f4, BuffReadKind::Full, 3, true},
+    {{2, 46}, 0x5542367, BuffReadKind::Full, 2, true},
+    {{2, 46}, 0x54f36c3, BuffReadKind::Full, 1, true},
+    {{2, 46}, 0x19d3f45, BuffReadKind::Full, NativeRowColumn, true},
+    {{5, 60}, 0x54d8e7d, BuffReadKind::Full, 0, true},
+    {{5, 60}, 0x5560c2c, BuffReadKind::Full, 1, true},
+    {{5, 62}, 0x54d8e7d, BuffReadKind::Full, 0, true},
+    {{5, 62}, 0x549f3ff, BuffReadKind::Full, 1, true},
+    // Current PVF: col1 accuracy, col2 attack; native CBC reads both.
+    {{5, 62}, 0x204879e, BuffReadKind::Full, 2, true},
+    {{5, 46}, 0x55399e2, BuffReadKind::Full, 0, true},
+    {{5, 46}, 0x1ee63b7, BuffReadKind::Full, 4, true},
+    {{5, 46}, 0x55755f4, BuffReadKind::Full, 3, true},
+    {{5, 46}, 0x5542367, BuffReadKind::Full, 2, true},
+    {{5, 46}, 0x54f36c3, BuffReadKind::Full, 1, true},
+    {{5, 46}, 0x19d3f45, BuffReadKind::Full, NativeRowColumn, true},
+    {{8, 28}, 0x11f943d, BuffReadKind::Full, 1, true},
+    {{8, 28}, 0x11f9472, BuffReadKind::Simple, 1, true},
+    {{8, 31}, 0x11f943d, BuffReadKind::Full, 1, true},
+    {{8, 31}, 0x11f9472, BuffReadKind::Simple, 1, true},
+    {{8, 31}, 0x6986d0, BuffReadKind::Simple, 2, true},
+    {{3, 41}, 0x1febc80, BuffReadKind::Full, 0, true},
+    {{3, 41}, 0x1febca7, BuffReadKind::Full, 1, true},
+    {{3, 41}, 0x1febd8e, BuffReadKind::Full, 2, true},
+    {{3, 41}, 0x1febdd0, BuffReadKind::Full, 3, true},
+    {{3, 41}, 0x1febf2e, BuffReadKind::Full, 2, true},
+    {{3, 41}, 0x1febf70, BuffReadKind::Full, 3, true},
+    {{3, 41}, 0x19d3f45, BuffReadKind::Full, 4, true},
+    // Shadow Boxer reads its multiplier while building the native shadow effect.
+    {{4, 35}, 0x2011bba, BuffReadKind::Simple, 3, true},
+    // Falling Soul uses column 4 for intelligence and column 0 for all-skill damage.
+    {{4, 131}, 0x14c40c3, BuffReadKind::Full, 4, true},
+    {{4, 131}, 0x19d3f45, BuffReadKind::Full, 0, true},
+    {{6, 101}, 0x11f943d, BuffReadKind::Full, 0, true, false, 1},
+    {{6, 101}, 0x11f9472, BuffReadKind::Simple, 0, true, false, 1},
+    {{12, 41}, 0x11f943d, BuffReadKind::Full, 1, true, false, 2},
+    {{12, 41}, 0x11f9472, BuffReadKind::Simple, 1, true, false, 2},
+    {{13, 11}, 0x11f943d, BuffReadKind::Full, 1, true},
+    {{13, 11}, 0x11f9472, BuffReadKind::Simple, 1, true},
+    {{12, 80}, 0xbbc83a, BuffReadKind::Simple, 3, true},
+    {{12, 80}, 0xbbc867, BuffReadKind::Simple, 4, true},
+    {{12, 80}, 0x19d3ea4, BuffReadKind::Full, 5, true},
+    {{13, 56}, 0x56c8a4, BuffReadKind::Simple, 1, true},
+    {{13, 56}, 0x56c937, BuffReadKind::Simple, 2, true},
+    {{11, 32}, 0xd54730, BuffReadKind::Simple, 0, true},
+    {{11, 32}, 0xd54898, BuffReadKind::Simple, 1, true},
+    {{11, 32}, 0x11f9472, BuffReadKind::Simple, 8, true},
+    {{11, 32}, 0x19d3d28, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{11, 32}, 0x19d3ea4, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{11, 32}, 0x19d3f45, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{11, 35}, 0x19d3d28, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{11, 35}, 0x19d3ea4, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{11, 35}, 0x19d3f45, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{1, 30}, 0x1ac1431, BuffReadKind::Full, 0, true, false, -1},
+    {{1, 30}, 0x1ac170a, BuffReadKind::Full, 2, true, false, -1},
+    {{1, 30}, 0x1ac18bd, BuffReadKind::Full, 3, true, false, -1},
+    {{1, 31}, 0x542c055, BuffReadKind::Full, 0, true, false, -1},
+    {{1, 31}, 0x545f9ea, BuffReadKind::Full, 2, true, false, -1},
+    {{2, 1}, 0x529ea6c, BuffReadKind::Full, 0, true},
+    {{2, 1}, 0x19bfed3, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{2, 52}, 0x529ea6c, BuffReadKind::Full, 0, true},
+    {{2, 52}, 0x19bfed3, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{5, 1}, 0x529ea6c, BuffReadKind::Full, 0, true},
+    {{5, 1}, 0x19bfed3, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{5, 52}, 0x529ea6c, BuffReadKind::Full, 0, true},
+    {{5, 52}, 0x19bfed3, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{4, 47}, 0x200faaa, BuffReadKind::Full, 0, true, false, -1},
+    {{4, 47}, 0x200faf0, BuffReadKind::Full, 1, true, false, -1},
+    {{4, 47}, 0x200fb2b, BuffReadKind::Full, 2, true, false, -1},
+    {{4, 47}, 0x200fb6c, BuffReadKind::Full, 3, true, false, -1},
+    {{4, 48}, 0x200fd14, BuffReadKind::Full, 0, true, false, -1},
+    {{4, 48}, 0x200fd5a, BuffReadKind::Full, 1, true, false, -1},
+    {{4, 48}, 0x200fd95, BuffReadKind::Full, 2, true, false, -1},
+    {{3, 29}, 0x1fac05f, BuffReadKind::Full, NativeRowColumn, true, false, -1},
+    {{3, 29}, 0x1fa8228, BuffReadKind::Simple, NativeRowColumn, true, false, -1},
+    {{3, 33}, 0x8e2229, BuffReadKind::Full, 5, true, false, -1},
+
+    {{2, 112}, 0x1f60835, BuffReadKind::Full, 2, true, false, 3},
+    {{5, 31}, 0x1ef0029, BuffReadKind::Full, 2, true, false, 3},
+    {{2, 114}, 0x1ef008a, BuffReadKind::Full, 5, true, false, 6},
+    {{5, 114}, 0x1ef008a, BuffReadKind::Full, 5, true, false, 6},
+    {{2, 2}, 0x529ea6c, BuffReadKind::Full, 0, true},
+    {{2, 2}, 0x19bfed3, BuffReadKind::Full, NativeRowColumn, true},
+    {{2, 2}, 0x1f60960, BuffReadKind::Full, 1, true},
+    {{2, 2}, 0x1f60a36, BuffReadKind::Full, 2, true},
+    {{2, 2}, 0x1f60b0c, BuffReadKind::Full, 4, true},
+    {{5, 2}, 0x529ea6c, BuffReadKind::Full, 0, true},
+    {{5, 2}, 0x19bfed3, BuffReadKind::Full, NativeRowColumn, true},
+    {{5, 2}, 0x1f60960, BuffReadKind::Full, 1, true},
+    {{5, 2}, 0x1f60a36, BuffReadKind::Full, 2, true},
+    {{5, 2}, 0x1f60b0c, BuffReadKind::Full, 4, true},
+};
+
+inline const BuffCastParameterSite* FindBuffCastSite(SkillKey skill, std::uintptr_t address) noexcept {
+    for (const auto& site : BuffCastParameterSites)
+        if (site.returnAddress == address && site.skill.jobId == skill.jobId &&
+            site.skill.skillId == skill.skillId) return &site;
+    return nullptr;
+}
+}

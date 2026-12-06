@@ -1,0 +1,242 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{C325DB52-7121-4932-A282-F1C7C2B10038}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>BuffRegistrationPlugin</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(MSBuildThisFileDirectory)..\build\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(MSBuildThisFileDirectory)..\build\obj\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <TargetName>BuffRegistrationPlugin</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <ExceptionHandling>Async</ExceptionHandling>
+      <OmitFramePointers>false</OmitFramePointers>
+      <WarningLevel>Level4</WarningLevel>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Release'">MultiThreaded</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <ModuleDefinitionFile>$(MSBuildThisFileDirectory)..\src\client\BuffRegistrationPlugin.def</ModuleDefinitionFile>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeSlotLevelImage.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeActorLevelStateRows.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeRebuildCapture.cpp" />
+    <ClCompile Include="../src/client/NativeEquipmentLevelViews.cpp" />
+    <ClCompile Include="../src/client/NativeEquipmentLevelPreparation.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeEquipmentAssembly.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeEquipmentParameterConsumer.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/inventory/NativeSetAttributeBank.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/inventory/NativeAttributeSnapshot.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/inventory/NativeAttributeCopy.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/inventory/Win32AttributeOps.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/inventory/NativeTitleLevelProgram.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/inventory/NativeExtraLevelProgram.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeEquipmentEventConsumer.cpp" />
+    <ClCompile Include="../src/core/ClientEquipmentSelection.cpp" />
+    <ClCompile Include="../src/client/NativeLevelModeRead.cpp" />
+    <ClCompile Include="../src/client/NativeLevelModeProgram.cpp" />
+    <ClCompile Include="../src/client/RuntimePlugin.cpp" />
+    <ClCompile Include="../src/client/Detour.cpp" />
+    <ClCompile Include="../src/client/Win32SkillOps.cpp" />
+    <ClCompile Include="../src/client/NativeControlSkill.cpp" />
+    <ClCompile Include="../src/client/Win32ControlSkillOps.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeSlotCollector.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeRoleRows.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeRoleProducerProgram.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeRoleCollector.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/inventory/NativeInstanceSnapshot.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/inventory/Win32InstanceOps.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeQualificationCache.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/Win32QualificationCacheOps.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeActorQualificationProgram.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeActorQualificationImage.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeActorConditionImage.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeActorQualificationRead.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/Buff38Host.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/core/RegistrationModel.cpp" />
+    <ClCompile Include="../src/core/CastEquipment.cpp" />
+    <ClCompile Include="../src/storage/RegistrationStore.cpp" />
+    <ClCompile Include="../src/storage/ProfileCodec.cpp" />
+    <ClCompile Include="../src/client/inventory/NativeFeatureEquipmentRead.cpp" />
+    <ClCompile Include="../src/client/inventory/SavedCastEquipment.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeBuff38RoleBinding.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/Win32NativeEventCalls.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeBuff38StateHooks.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/inventory/NativeCalculationItem.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/inventory/Win32CalculationItemCalls.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeBuff38EquipmentInputs.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeItemReadPreparation.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/Win32NativeParameterProgram.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeEquipmentParameterImage.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeSetCountImage.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeSetAccessImage.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="../src/client/NativeItemConditionImage.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeBuff38CodeSeeds.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeBuff38Baseline.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeEventItemAccess.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeRoleManagerRead.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeBuff38GameSources.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeBuff38Runtime.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/inventory/Win32SetAttributeLookup.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/ui/RegistrationUiPump.cpp" />
+    <ClCompile Include="../src/client/ui/LocalRegistrationController.cpp" />
+    <ClCompile Include="../src/client/ui/NativeRegistrationBridge.cpp" />
+    <ClCompile Include="../src/client/ui/A21RegistrationWindow.cpp" />
+    <ClCompile Include="../src/client/ui/NativeWindowAbi.cpp" />
+    <ClCompile Include="../src/client/NativeGameMessageHost.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/inventory/NativeDragRead.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="../src/client/NativeRuntimeLog.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

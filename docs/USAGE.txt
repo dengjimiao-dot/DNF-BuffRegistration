@@ -1,0 +1,43 @@
+DNF Buff登记换装插件
+作者：兮颜 | MIT License
+
+文件
+  BuffRegistrationPlugin.dll  插件
+  BuffRegistration.ini        面板快捷键配置
+  BuffRegistration.xui        面板布局（必须与DLL成套使用）
+  SHA256SUMS.txt               发布文件校验值
+
+安装
+1. 正常退出客户端，备份现有同名文件及BuffRegistrationProfiles目录。
+2. 将DLL、INI、XUI复制到兼容的86JP S4A21客户端根目录。
+3. 使用兼容的GameGaurd插件加载器及GameNative API v1。
+4. 在GameGaurd.ini的[Plugins]里，将本插件添加到GameNative.dll之后的空闲编号。
+   例如已有Plugin8=GameNative.dll时，可用未占用的Plugin9=BuffRegistrationPlugin.dll。
+   保留其他条目，不重复加载本插件，也不覆盖已有插件编号。
+5. 正常启动客户端并登录已启用技能对应的角色，按F11打开面板。
+
+操作
+- 点击上方技能图标，切换该技能独立方案。
+- 将装备拖到同部位槽位，自动登记并保存；点击已有登记的槽位即可清除并保存。
+- 登记装备需留在背包内生效。匹配不到登记装备时，该部位沿用实际穿戴。
+- 施放开始时固定本次来源；修改方案在下一次施放/相应Buff重算时使用。
+- 保存失败时面板恢复原方案并在顶部显示原因；按提示重试。
+- 方案存储在客户端根目录的BuffRegistrationProfiles中，按角色区分。
+
+快捷键
+[BuffRegistration]
+WindowHotkey=F11
+
+可用A-Z、0-9、F1-F24、Space、Tab、Enter、Escape、Home、End、Insert、Delete、方向键、
+Ctrl/Shift/Alt及左右修饰键、小键盘Numpad0-Numpad9、OEM符号键等。
+例如WindowHotkey=OEM_3或WindowHotkey=0xC0为反引号键；单字符数字优先按数字键解释。
+只配置单键，不写组合键；无效值回退F11。PrintScreen按抬键触发，其他键按首次按下触发。
+修改后需正常重启客户端。
+
+卸载或回退
+正常退出客户端，移除GameGaurd.ini中的本插件加载项；如需回退，成套还原已备份的DLL/INI/XUI。
+保留BuffRegistrationProfiles可保存个人方案。不要将方案或运行日志上传到公开仓库。
+
+兼容性
+仅针对特定86JP S4A21布局；不同客户端、GameNative或PVF不保证兼容。
+本包不附带游戏、PVF、加载器或GameNative。原生地址/接口不匹配时不应尝试强行加载。

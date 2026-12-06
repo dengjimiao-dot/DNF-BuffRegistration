@@ -1,0 +1,11 @@
+/build/
+/Release/
+/.vs/
+*.user
+*.suo
+*.pdb
+*.obj
+*.ilk
+*.tlog
+*.log
+/BuffRegistrationProfiles/

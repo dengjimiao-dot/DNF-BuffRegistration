@@ -1,0 +1,4 @@
+LIBRARY BuffRegistrationPlugin
+EXPORTS
+ ClientPatchPluginInit
+ ClientPatchPluginStop
