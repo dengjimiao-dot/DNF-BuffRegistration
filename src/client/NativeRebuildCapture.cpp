@@ -96,7 +96,7 @@ void Begin(Frame& f,Ptr actor)noexcept{
    }
    Ptr demon=0;if(next<f.extra.size() && role[0]==4 && role[3]==4 && Block(actor+0x3cf0+123*4,&demon,4) && demon && Target(actor,demon))f.extra[next++].skill=demon;
    Ptr rune=0;if(next<f.extra.size() && role[0]==3 && role[3]==1 && Block(actor+0x3cf0+33*4,&rune,4) && rune && rune!=f.skill && Target(actor,rune))f.extra[next++].skill=rune;
-   for(const auto* dep:{&BulletMasteryDependency,&FemaleBulletDependency,&MaleBowgunDependency,&FemaleBowgunDependency}){Ptr source=0;
+   for(const auto* dep:{&BulletMasteryDependency,&FemaleBulletDependency,&MaleBowgunDependency,&FemaleBowgunDependency,&SnakeSwordLevelDependency}){Ptr source=0;
     if(next<f.extra.size() && dep->skill.jobId==role[0] && dep->specialization==role[3] && Block(actor+0x3cf0+dep->skill.skillId*4,&source,4) && source && source!=f.skill && Target(actor,source))f.extra[next++].skill=source;
    }
    for(const auto& link:BuffFeatureDependencies){const auto& dep=link.dependency;Ptr source=0;

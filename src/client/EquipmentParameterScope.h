@@ -44,7 +44,7 @@ inline const Workset* Current()noexcept {
 // The original object may also be read by unrelated native paths. Only the
 // four direct enumeration calls in the admitted full parameter getter inherit.
 inline bool NativeEnumerationCaller(std::uintptr_t caller)noexcept {
- return caller==0x19beba1 || caller==0x19bec41 || caller==0x19bf3e2 || caller==0x19bf627 || caller==0x52ab694 || caller==0x528ec5b;
+ return caller==0x19ba0f2 || caller==0x19ba19e || caller==0x19b8d6e || caller==0x19b8e02 || caller==0x19beba1 || caller==0x19bec41 || caller==0x19bf3e2 || caller==0x19bf627 || caller==0x52ab694 || caller==0x528ec5b;
 }
 inline const Workset* ForEnumeration(std::uintptr_t skill,std::uintptr_t actor)noexcept {
  const auto* work=Current();return work && state.frames[state.depth-1].receiver==skill && work->actor==actor?work:nullptr;
@@ -64,6 +64,18 @@ inline Plan Full(std::shared_ptr<const Workset> view,std::uintptr_t self,int lev
  const bool lightTemplate=verifiedTemplate && self==verifiedTemplate && view && view->equipment && view->equipment->skill==SkillKey{1,30} && IsLightTemplateCall(caller,column);
  if(!owned || !view || (view->actor!=actor && !(site->withoutActor && !actor)) || (view->sourceSkill!=self && !lightTemplate))view.reset();
  auto token=Push(view,false,-1,self);return {token,self,token.admitted?static_cast<int>(view->level):level};
+}
+// Runtime admits these only within the corresponding original give callback.
+// Canonical caster/source, primary key and initial fields remain mandatory.
+inline Plan QigongGiveFull(std::shared_ptr<const Workset> view,std::uintptr_t self,int level,std::uintptr_t actor,int column)noexcept {
+ if(!view || !view->equipment || !(view->equipment->skill==SkillKey{1,36} || view->equipment->skill==SkillKey{7,31}) ||
+    view->actor!=actor || view->sourceSkill!=self || column<0 || column>2)view.reset();
+ auto token=Push(view,false,-1,self);return {token,self,token.admitted?static_cast<int>(view->level):level};
+}
+inline Plan Static(std::shared_ptr<const Workset> view,std::uintptr_t self,std::uintptr_t actor,std::uintptr_t caller,int column)noexcept {
+ const auto* site=detail::CurrentCastSite(caller);
+ if(!site || site->kind!=BuffReadKind::Static || !site->ReadsColumn(column) || !view || view->actor!=actor || view->sourceSkill!=self)view.reset();
+ auto token=Push(view,false,column);return {token,self,0};
 }
 inline Plan Simple(std::shared_ptr<const Workset> view,std::uintptr_t self,std::uintptr_t actor,std::uintptr_t caller,int column)noexcept {
  const auto* site=detail::CurrentCastSite(caller);

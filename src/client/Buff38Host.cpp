@@ -105,9 +105,9 @@ bool Buff38Host::Provide(std::uintptr_t actor,std::uintptr_t skill,std::uint64_t
    !reader_.IsCurrent(actor,before.roleEpoch,before.readEpoch))return reject(Buff38HostCode::RoleUnavailable);
   const auto* target=FindRegistrationBuff(before.job,before.grow,before.targetSkillId);
   if(!target)return reject(Buff38HostCode::RoleUnavailable);
-  const bool dependency=target->skill==ElementalRuneDependency.skill || IsAmmoLevelDependency(target->skill);
-  if(IsAmmoLevelDependency(target->skill) && !frozenDependencySources)return reject(Buff38HostCode::InvalidArgument);
-  const auto plan=target->skill==ElementalRuneDependency.skill?SkillKey{3,29}:IsAmmoLevelDependency(target->skill)?frozenDependencySources->skill:target->skill;
+  const bool dependency=target->skill==ElementalRuneDependency.skill || IsFrozenEquipmentLevelDependency(target->skill);
+  if(IsFrozenEquipmentLevelDependency(target->skill) && !frozenDependencySources)return reject(Buff38HostCode::InvalidArgument);
+  const auto plan=target->skill==ElementalRuneDependency.skill?SkillKey{3,29}:IsFrozenEquipmentLevelDependency(target->skill)?frozenDependencySources->skill:target->skill;
   auto saved=inventory::ReadSavedCastEquipment(store_,before.owner,plan,reader_,actor,
    before.roleEpoch,before.readEpoch,&attributes_,&instances_,dependency?frozenDependencySources:nullptr);
   if(dependency)saved.equipment.skill=target->skill;

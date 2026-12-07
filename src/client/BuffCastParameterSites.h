@@ -2,7 +2,7 @@
 #include "../core/RegistrationModel.h"
 
 namespace buffreg::client {
-enum class BuffReadKind { Full, Simple, Record };
+enum class BuffReadKind { Full, Simple, Record, Static };
 // The native all-skill and attack-data helpers choose the column from the skill row.
 inline constexpr int NativeRowColumn = -2;
 struct BuffCastParameterSite {
@@ -13,13 +13,37 @@ struct BuffCastParameterSite {
     bool inEffectInitializer=false;
     bool withoutActor=false;
     int secondColumn=-1;
+    int thirdColumn=-1;
     constexpr bool ReadsColumn(int value) const noexcept {
-        return column==value || column==NativeRowColumn || (secondColumn>=0 && secondColumn==value);
+        return column==value || column==NativeRowColumn || (secondColumn>=0 && secondColumn==value) || (thirdColumn>=0 && thirdColumn==value);
     }
 };
 
 // Only calls inside the original skill cast. The game owns all effect formulas.
 inline constexpr BuffCastParameterSite BuffCastParameterSites[] = {
+    {{0,47},0x2082823,BuffReadKind::Static,1,true},
+    {{0,47},0x208283b,BuffReadKind::Full,1,true},
+    {{0,47},0x2082858,BuffReadKind::Full,0,true},
+    {{0,47},0x2082868,BuffReadKind::Static,2,true},
+    {{0,47},0x20b67b0,BuffReadKind::Full,2,true},
+    {{1,36},0x1e939c9,BuffReadKind::Full,0,true},
+    {{1,36},0x1e939eb,BuffReadKind::Full,3,true},
+    {{1,36},0x1e93af2,BuffReadKind::Record,-1,true},
+    {{7,31},0x1e6f7e7,BuffReadKind::Full,0,true},
+    {{7,31},0x1e6f824,BuffReadKind::Full,1,true},
+    {{7,31},0x1e6f93e,BuffReadKind::Full,2,true},
+    {{7,36},0x1e6f2e7,BuffReadKind::Full,0,true},
+    {{7,36},0x1e6f309,BuffReadKind::Full,1,true},
+    {{7,36},0x1e6f43d,BuffReadKind::Full,2,true},
+    {{4,35},0x2011c59,BuffReadKind::Static,4,true},
+    {{4,35},0x2011c74,BuffReadKind::Static,0,true},
+    {{4,35},0x2011db6,BuffReadKind::Static,3,true},
+    {{7,37},0x1e237dd,BuffReadKind::Static,0,true},
+    {{7,37},0x1e237ea,BuffReadKind::Static,1,true},
+    {{1,37},0x1ea3448,BuffReadKind::Static,0,true},
+    {{1,37},0x1ea3458,BuffReadKind::Static,1,true},
+    {{12,41},0x11f9379,BuffReadKind::Static,NativeRowColumn,true},
+    {{11,39},0x19bb7e5,BuffReadKind::Full,0,true},
     {{0, 38}, 0x2081a36, BuffReadKind::Full, 0},
     {{0, 38}, 0x2081a9c, BuffReadKind::Full, 3},
     {{0, 38}, 0x2081c59, BuffReadKind::Full, 1},
@@ -114,8 +138,8 @@ inline constexpr BuffCastParameterSite BuffCastParameterSites[] = {
     {{4, 131}, 0x19d3f45, BuffReadKind::Full, 0, true},
     {{6, 101}, 0x11f943d, BuffReadKind::Full, 0, true, false, 1},
     {{6, 101}, 0x11f9472, BuffReadKind::Simple, 0, true, false, 1},
-    {{12, 41}, 0x11f943d, BuffReadKind::Full, 1, true, false, 2},
-    {{12, 41}, 0x11f9472, BuffReadKind::Simple, 1, true, false, 2},
+    {{12, 41}, 0x11f943d, BuffReadKind::Full, 0, true, false, 1, 2},
+    {{12, 41}, 0x11f9472, BuffReadKind::Simple, 0, true, false, 1, 2},
     {{13, 11}, 0x11f943d, BuffReadKind::Full, 1, true},
     {{13, 11}, 0x11f9472, BuffReadKind::Simple, 1, true},
     {{12, 80}, 0xbbc83a, BuffReadKind::Simple, 3, true},

@@ -32,6 +32,8 @@ using EquipmentEvent=void(__thiscall*)(void*,void*);
 using NativeLevel=unsigned(__thiscall*)(void*,unsigned);
 using Full=float(__thiscall*)(void*,int,int,void*,int,int,int,int,int,int);
 using Simple=float(__thiscall*)(void*,int,void*);
+using StaticParameter=int(__thiscall*)(void*,int,void*);
+Detour staticParameterHook,itemCostHook,maleFighterNoticeHook,waveMarkHook;
 using EquipmentParameters=float(__thiscall*)(void*,void*,float,unsigned,unsigned,unsigned,unsigned);
 using Record=unsigned(__thiscall*)(void*,unsigned,Ptr,unsigned,unsigned,Ptr,Ptr);
 Detour fallingSoulStateHook,assassinCreedEffectHook,warCryNoticeHook,thoughtStartHook,thoughtEffectHook,lancerReleaseHook,auraLanceInitialHook;
@@ -46,7 +48,25 @@ thread_local Buff38PendingCast pendingCast;
 // Male mage CBC forwards to generic dispatch; its control component can read later.
 // Hold the same cast inputs until that read, without opening an equipment scope.
 thread_local std::shared_ptr<const Workset> deferredMageEffect,lateNativeEffect;
-bool IsLateNativeBuff(buffreg::SkillKey key)noexcept{return key==buffreg::SkillKey{1,30} || key==buffreg::SkillKey{1,31} || key==buffreg::SkillKey{11,32} || key==buffreg::SkillKey{11,35};}
+bool ExtraQigongKey(buffreg::SkillKey key)noexcept{return key==buffreg::SkillKey{1,36} || key==buffreg::SkillKey{7,31};}
+bool IsLateNativeBuff(buffreg::SkillKey key)noexcept{return ExtraQigongKey(key) || key==buffreg::SkillKey{1,30} || key==buffreg::SkillKey{1,31} || key==buffreg::SkillKey{11,32} || key==buffreg::SkillKey{11,35};}
+struct QigongProgress {Ptr actor=0,source=0;std::uint64_t revision=0;unsigned fields=0;};
+thread_local QigongProgress qigongProgress;
+struct QigongGiveFrame {QigongGiveFrame* previous=nullptr;const Workset* work=nullptr;};
+thread_local QigongGiveFrame* qigongGive=nullptr;
+bool ExtraQigongComplete(const Workset* w)noexcept{
+ if(!w || !w->equipment || !ExtraQigongKey(w->equipment->skill) || w->actor!=qigongProgress.actor || w->sourceSkill!=qigongProgress.source || w->revision!=qigongProgress.revision)return false;
+ const unsigned wanted=w->equipment->skill==buffreg::SkillKey{1,36}?15u:7u;return (qigongProgress.fields&wanted)==wanted;
+}
+void MarkQigongRead(const Workset* w,Ptr caller,int column)noexcept{
+ if(!w || !w->equipment || !ExtraQigongKey(w->equipment->skill))return;
+ unsigned bit=0;
+ if(qigongGive && qigongGive->work==w && column>=0 && column<=2)bit=1u<<column;
+ else if(w->equipment->skill==buffreg::SkillKey{1,36} && caller==0x1e939eb && column==3)bit=8;
+ if(!bit)return;
+ if(qigongProgress.actor!=w->actor || qigongProgress.source!=w->sourceSkill || qigongProgress.revision!=w->revision)qigongProgress={w->actor,w->sourceSkill,w->revision,0};
+ qigongProgress.fields|=bit;
+}
 struct ThoughtInitial {std::shared_ptr<const Workset> work;Ptr context=0;std::uint64_t token=0;unsigned done=0;};
 thread_local ThoughtInitial thoughtInitial;
 struct FrenzySpeed {std::shared_ptr<const Workset> work;Ptr context=0;};
@@ -76,10 +96,23 @@ void PrepareCpp(Ptr actor,Ptr skill){
  preparing=false;
 }
 void ClearPublication(){publication.Publish(nullptr);}
+#ifdef BUFF38_ADAPTER_TEST
+Ptr testRecordReturnFrom=0,testRecordReturnTo=0;
+void (*testPrepare)(Ptr,Ptr)=nullptr;
+bool (*testTargetIdentity)(Ptr,Ptr)=nullptr;
+NativeBuff38IdentityBlock testIdentityBlock=nullptr;
+bool (*testEnsureRuntime)()=nullptr;
+#endif
 void Prepare(Ptr actor,Ptr skill){
+#ifdef BUFF38_ADAPTER_TEST
+ if(testPrepare){testPrepare(actor,skill);return;}
+#endif
  __try{PrepareCpp(actor,skill);}__except(EXCEPTION_EXECUTE_HANDLER){native.AbandonControlSkills();preparing=false;ClearPublication();}
 }
 bool IdentityBlock(Ptr at,void* out,std::size_t count)noexcept{
+#ifdef BUFF38_ADAPTER_TEST
+ if(testIdentityBlock)return testIdentityBlock(at,out,count);
+#endif
  __try{std::memcpy(out,reinterpret_cast<const void*>(at),count);return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 bool PrepareBuff38Code(){
@@ -88,6 +121,9 @@ bool PrepareBuff38Code(){
  catch(...){return false;}
 }
 bool EnsureBuff38Runtime(){
+#ifdef BUFF38_ADAPTER_TEST
+ if(testEnsureRuntime)return testEnsureRuntime();
+#endif
  if(nativeRuntime)return nativeRuntime->Bind();
  wchar_t path[MAX_PATH]{};const auto size=GetModuleFileNameW(module,path,MAX_PATH);if(!size || size>=MAX_PATH)return false;
  const auto directory=std::filesystem::path(path).parent_path();
@@ -99,10 +135,14 @@ bool EnsureBuff38Runtime(){
  static thread_local bool rejected=false;auto next=NativeBuff38Runtime::Open(std::move(options),native);if(!next || !next->Bind()){if(!rejected)NativeRuntimeLog(module,"host_rejected");rejected=true;return false;}rejected=false;nativeRuntime=std::move(next);NativeRuntimeLog(module,"host_ready");return true;
 }
 bool TargetCastIdentity(Ptr actor,Ptr skill)noexcept{
+#ifdef BUFF38_ADAPTER_TEST
+ if(testTargetIdentity){try{return testTargetIdentity(actor,skill);}catch(...){return false;}}
+#endif
  return nativeIdentityProfileMatched.load(std::memory_order_acquire) && ReadNativeBuff38CastIdentity(&IdentityBlock,actor,skill)==NativeBuff38CastReadCode::Target;
 }
+void CompleteRegisteredCost(const Workset& work)noexcept;
 void RememberRecordLevel(const Workset* work)noexcept{
- if(!detail::stack.invalid && !detail::stack.overflow && work && parameters::Ready(*work))recordLevels.Remember(*work);
+ if(!detail::stack.invalid && !detail::stack.overflow && work && parameters::Ready(*work)){recordLevels.Remember(*work);CompleteRegisteredCost(*work);}
 }
 unsigned RecordedLevel(Ptr actor,buffreg::SkillKey key)noexcept{
  const auto& stack=detail::stack;
@@ -120,7 +160,7 @@ unsigned RecordedLevel(Ptr actor,buffreg::SkillKey key)noexcept{
 }
 struct LampDisplayValue {Ptr actor=0,effect=0,source=0;unsigned level=0;};
 thread_local LampDisplayValue lampDisplay;
-bool DisplaySkill(buffreg::SkillKey key)noexcept{return key==buffreg::SkillKey{1,30} || key==buffreg::SkillKey{1,31} || key==buffreg::SkillKey{3,29};}
+bool DisplaySkill(buffreg::SkillKey key)noexcept{return key==buffreg::SkillKey{1,30} || key==buffreg::SkillKey{1,31} || ExtraQigongKey(key) || key==buffreg::SkillKey{3,29};}
 bool WriteDisplayGrade(Ptr effect,Ptr icon,unsigned level)noexcept{
  __try{if(effect)*reinterpret_cast<unsigned*>(effect+0xe4)=level;if(icon)*reinterpret_cast<unsigned*>(icon+0x2c)=level;return true;}__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
@@ -154,8 +194,8 @@ void SyncVisibleBuffGrade(Ptr actor,buffreg::SkillKey key,unsigned level)noexcep
 }
 unsigned __fastcall OnBuffIconAdd(void* window,void*,void* effect){
  unsigned metadata[4]{};Ptr actor=0;const Ptr at=reinterpret_cast<Ptr>(effect);
- if(IdentityBlock(at+0xd8,metadata,sizeof(metadata)) && metadata[0]==2 && metadata[1]==1 && (metadata[2]==30 || metadata[2]==31) && IdentityBlock(at+0x24,&actor,4)){
-  const buffreg::SkillKey key{1,metadata[2]};unsigned grade=0;
+ if(IdentityBlock(at+0xd8,metadata,sizeof(metadata)) && metadata[0]==2 && DisplaySkill({metadata[1],metadata[2]}) && !(buffreg::SkillKey{metadata[1],metadata[2]}==buffreg::SkillKey{3,29}) && IdentityBlock(at+0x24,&actor,4)){
+  const buffreg::SkillKey key{metadata[1],metadata[2]};unsigned grade=0;
   if(DisplayEffect(at,actor,key,grade)){const auto level=RecordedLevel(actor,key);if(level && grade!=level)WriteDisplayGrade(at,0,level);}
  }
  const auto result=reinterpret_cast<unsigned(__thiscall*)(void*,void*)>(buffIconAddHook.bridge)(window,effect);
@@ -167,9 +207,10 @@ unsigned __fastcall OnBuffIconAdd(void* window,void*,void* effect){
  return result;
 }
 bool AmmoKey(buffreg::SkillKey key)noexcept;
-struct AmmoCooldownValue {Ptr actor=0,source=0;buffreg::SkillKey key{};std::uint64_t token=0;unsigned milliseconds=0;bool completed=false;};
+struct AmmoCooldownValue {Ptr actor=0,source=0;buffreg::SkillKey key{};std::uint64_t token=0;unsigned milliseconds=0;bool completed=false;std::uint64_t revision=0;};
 thread_local AmmoCooldownValue ammoCooldown;
 void ClearAmmoCooldown()noexcept{ammoCooldown={};}
+void CompleteRegisteredCost(const Workset& work)noexcept{if(ammoCooldown.token && work.equipment && ammoCooldown.actor==work.actor && ammoCooldown.source==work.sourceSkill && ammoCooldown.key==work.equipment->skill && ammoCooldown.revision==work.revision)ammoCooldown.completed=true;}
 void CompleteAmmoCooldown(Ptr actor,Ptr source,std::uint64_t token,bool success)noexcept{
  if(ammoCooldown.token && ammoCooldown.token==token && ammoCooldown.actor==actor && ammoCooldown.source==source){if(success)ammoCooldown.completed=true;else ClearAmmoCooldown();}
 }
@@ -250,6 +291,9 @@ unsigned __cdecl RunInitialEffect(void* raw){
  alignas(CastScope) unsigned char storage[sizeof(CastScope)];
  Ptr actor=0,source=0;std::uint64_t token=0;
  auto* scope=BeginInitialEffect(in,storage,actor,source,token);
+ QigongGiveFrame give;give.previous=qigongGive;
+ if(in.buff && ((in.entry==&fighterNoticeHook && in.buff->skill==buffreg::SkillKey{1,36}) || (in.entry==&maleFighterNoticeHook && in.buff->skill==buffreg::SkillKey{7,31})) && detail::stack.depth && !detail::stack.overflow)give.work=detail::stack.frames[detail::stack.depth-1].work.get();
+ qigongGive=&give;
  unsigned result=0;
  __try{
   if(in.cdeclState)result=reinterpret_cast<unsigned(__cdecl*)(void*,unsigned,Ptr)>(in.entry->bridge)(in.context,in.args[0],in.args[1]);
@@ -264,12 +308,14 @@ unsigned __cdecl RunInitialEffect(void* raw){
   else result=reinterpret_cast<NoArgumentEffect>(in.entry->bridge)(in.context);
  }__finally{
   const bool used=scope->Used();
-  if(in.buff && AmmoKey(in.buff->skill))CompleteAmmoCooldown(actor,source,token,!AbnormalTermination() && used);
+  if(in.buff && buffreg::UsesRegisteredEquipmentEvents(in.buff->skill))CompleteAmmoCooldown(actor,source,token,!AbnormalTermination() && used);
   if(in.entry==&demonFrenzyHook && AbnormalTermination())ClearFrenzySpeed();
   if(!AbnormalTermination() && used && detail::stack.depth && !detail::stack.overflow)RememberRecordLevel(detail::stack.frames[detail::stack.depth-1].work.get());
+  qigongGive=give.previous;
+  const bool complete=!in.buff || !ExtraQigongKey(in.buff->skill) || ExtraQigongComplete(give.work?give.work:(detail::stack.depth?detail::stack.frames[detail::stack.depth-1].work.get():nullptr));
   scope->~CastScope();
   if(in.buff && IsLateNativeBuff(in.buff->skill)){
-   if(used || AbnormalTermination()){
+   if((used && complete) || AbnormalTermination()){
     if(token && token==pendingCast.Token())pendingCast.Cancel();
     if(lateNativeEffect && lateNativeEffect->actor==actor && lateNativeEffect->sourceSkill==source)lateNativeEffect.reset();
    }
@@ -416,10 +462,16 @@ unsigned __fastcall OnDemonSword(void* context,void*,unsigned value){
  EffectInvocation in{context,buffreg::FindRegistrationBuff(11,3,35),&demonSwordHook,{value},1,false,0x20};
  return InvokeNativeEventCastBoundary(&RunInitialEffect,&in);
 }
+#ifdef BUFF38_ADAPTER_TEST
+unsigned testNoticeFaults=0;
+#endif
 LONG TraceFighterNoticeFault(EXCEPTION_POINTERS* error,const EffectInvocation& in)noexcept{
  if(in.entry!=&fighterNoticeHook || (in.args[0]!=30 && in.args[0]!=31) || !error || !error->ExceptionRecord || !error->ContextRecord)return EXCEPTION_CONTINUE_SEARCH;
  const auto* record=error->ExceptionRecord;const auto* c=error->ContextRecord;
  if(record->ExceptionCode!=EXCEPTION_ACCESS_VIOLATION && record->ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION && record->ExceptionCode!=EXCEPTION_INT_DIVIDE_BY_ZERO)return EXCEPTION_CONTINUE_SEARCH;
+#ifdef BUFF38_ADAPTER_TEST
+ ++testNoticeFaults;
+#endif
  const unsigned bad=record->NumberParameters>1?static_cast<unsigned>(record->ExceptionInformation[1]):0;
  NativeRuntimeLog(module,"light_fault",record->ExceptionCode,c->Eip,bad);
  NativeRuntimeLog(module,"light_fault_mod",reinterpret_cast<unsigned>(module),0,in.args[0]);
@@ -434,16 +486,31 @@ unsigned __cdecl RunTracedFighterNotice(void* raw){
  __try{return RunInitialEffect(raw);}__except(TraceFighterNoticeFault(GetExceptionInformation(),*static_cast<const EffectInvocation*>(raw))){return 0;}
 }
 unsigned __fastcall OnFighterNotice(void* actor,void*,unsigned id,unsigned payload,unsigned dataKind){
- if(id==30 || id==31){NativeRuntimeLog(module,"fighter_notice",id,pendingCast.Token(),static_cast<unsigned>(pendingCast.Phase()));NativeRuntimeLog(module,"fighter_payload",id,payload,dataKind);NativeRuntimeLog(module,"fighter_actor",reinterpret_cast<unsigned>(actor),0,lateNativeEffect?1u:0u);}
+ if(id==30 || id==31 || id==36){NativeRuntimeLog(module,"fighter_notice",id,pendingCast.Token(),static_cast<unsigned>(pendingCast.Phase()));NativeRuntimeLog(module,"fighter_payload",id,payload,dataKind);NativeRuntimeLog(module,"fighter_actor",reinterpret_cast<unsigned>(actor),0,lateNativeEffect?1u:0u);}
  const auto* target=PendingTarget(reinterpret_cast<Ptr>(actor),1);
  if(target && target->skill.skillId!=id)target=nullptr;
- if(!target && (id==30 || id==31) && lateNativeEffect && lateNativeEffect->actor==reinterpret_cast<Ptr>(actor) && lateNativeEffect->equipment->skill==buffreg::SkillKey{1,id} && TargetCastIdentity(lateNativeEffect->actor,lateNativeEffect->sourceSkill))target=buffreg::FindRegistrationBuff(1,1,id);
+ if(!target && (id==30 || id==31 || id==36) && lateNativeEffect && lateNativeEffect->actor==reinterpret_cast<Ptr>(actor) && lateNativeEffect->equipment->skill==buffreg::SkillKey{1,id} && TargetCastIdentity(lateNativeEffect->actor,lateNativeEffect->sourceSkill))target=buffreg::FindRegistrationBuff(1,1,id);
  // The second argument is serialized native data, not a skill grade.
  // Registered grades enter only through Full/Simple/record read scopes.
  EffectInvocation in{actor,target,&fighterNoticeHook,{id,payload,dataKind},3,true};
- if(id==30 || id==31)NativeRuntimeLog(module,"fighter_forward",id,payload,target?1u:0u);
+ if(id==30 || id==31 || id==36)NativeRuntimeLog(module,"fighter_forward",id,payload,target?1u:0u);
  const auto result=InvokeNativeEventCastBoundary(&RunTracedFighterNotice,&in);
- if(id==30 || id==31)SyncVisibleBuffGrade(reinterpret_cast<Ptr>(actor),{1,id},RecordedLevel(reinterpret_cast<Ptr>(actor),{1,id}));
+ if(id==30 || id==31 || id==36)SyncVisibleBuffGrade(reinterpret_cast<Ptr>(actor),{1,id},RecordedLevel(reinterpret_cast<Ptr>(actor),{1,id}));
+ return result;
+}
+unsigned __fastcall OnMaleFighterNotice(void* actor,void*,unsigned id,unsigned payload,unsigned dataKind){
+ // Other native notifications keep their existing outer cast scope, including
+ // male Sunshine36, but cannot inherit the new Wind give authorization.
+ if(id!=31){QigongGiveFrame mask;mask.previous=qigongGive;qigongGive=&mask;unsigned result=0;
+  __try{result=reinterpret_cast<unsigned(__thiscall*)(void*,unsigned,unsigned,unsigned)>(maleFighterNoticeHook.bridge)(actor,id,payload,dataKind);}
+  __finally{qigongGive=mask.previous;}return result;
+ }
+ const auto* target=PendingTarget(reinterpret_cast<Ptr>(actor),7);
+ if(target && (id!=31 || target->skill.skillId!=id))target=nullptr;
+ if(!target && id==31 && lateNativeEffect && lateNativeEffect->actor==reinterpret_cast<Ptr>(actor) && lateNativeEffect->equipment->skill==buffreg::SkillKey{7,31} && TargetCastIdentity(lateNativeEffect->actor,lateNativeEffect->sourceSkill))target=buffreg::FindRegistrationBuff(7,1,31);
+ EffectInvocation in{actor,target,&maleFighterNoticeHook,{id,payload,dataKind},3,true};
+ const auto result=InvokeNativeEventCastBoundary(&RunInitialEffect,&in);
+ if(id==31)SyncVisibleBuffGrade(reinterpret_cast<Ptr>(actor),{7,id},RecordedLevel(reinterpret_cast<Ptr>(actor),{7,id}));
  return result;
 }
 unsigned __fastcall OnGunnerAmmoState(void* actor,void*,unsigned a,unsigned b,unsigned c,unsigned d){
@@ -485,6 +552,47 @@ unsigned __cdecl RunElementalLamps(void* raw){
  return result;
 }
 unsigned __fastcall OnElementalLamps(void* actor,void*){return InvokeNativeEventCastBoundary(&RunElementalLamps,actor);}
+// Every native production attempt owns a fresh snapshot, including a full queue.
+// Do not consume the pending cast of the skill which happened to generate a mark.
+using WaveProduce=unsigned(__thiscall*)(void*,unsigned,unsigned,unsigned);
+struct WaveProductionFrame {
+ WaveProductionFrame* previous=nullptr;Ptr actor=0,source=0;
+ std::shared_ptr<const Workset> work,publicationBefore;
+ alignas(CastScope) unsigned char storage[sizeof(CastScope)];CastScope* scope=nullptr;
+};
+thread_local WaveProductionFrame* waveProduction=nullptr;
+WaveProductionFrame* BeginWaveProduction(void* actor){
+ auto frame=std::make_unique<WaveProductionFrame>();frame->previous=waveProduction;frame->actor=reinterpret_cast<Ptr>(actor);frame->publicationBefore=publication.Capture();
+ if(!preparing && buffreg::RegistrationSkillEnabled({0,47}) && IdentityBlock(frame->actor+0x3cf0+47*4,&frame->source,4) && TargetCastIdentity(frame->actor,frame->source)){
+  Prepare(frame->actor,frame->source);auto work=publication.Capture();
+  if(work && work->equipment && work->equipment->skill==buffreg::SkillKey{0,47} && work->actor==frame->actor && work->sourceSkill==frame->source && parameters::Ready(*work))frame->work=std::move(work);
+ }
+ publication.Publish(frame->publicationBefore);
+ frame->scope=new(frame->storage) CastScope(frame->work,frame->actor,frame->source,0,4,47,1);
+ waveProduction=frame.get();return frame.release();
+}
+void EndWaveProduction(WaveProductionFrame* frame)noexcept{
+ frame->scope->~CastScope();waveProduction=frame->previous;delete frame;
+}
+struct WaveProductionInvocation {void* actor;unsigned count,mode,notify;};
+unsigned __cdecl RunWaveProduction(void* raw){
+ const auto& in=*static_cast<WaveProductionInvocation*>(raw);auto* frame=BeginWaveProduction(in.actor);unsigned result=0;
+ __try{result=reinterpret_cast<WaveProduce>(waveMarkHook.bridge)(in.actor,in.count,in.mode,in.notify);}
+ __finally{EndWaveProduction(frame);}
+ return result;
+}
+unsigned __fastcall OnWaveProduction(void* actor,void*,unsigned count,unsigned mode,unsigned notify){
+ WaveProductionInvocation in{actor,count,mode,notify};return InvokeNativeEventCastBoundary(&RunWaveProduction,&in);
+}
+CastScope* EnterWaveIntervalRead(void* storage,Ptr actor,Ptr source,Ptr caller,int column){
+ if(caller!=0x20b67b0 || column!=2 || preparing || !TargetCastIdentity(actor,source))return nullptr;
+ // The timer belongs to the opening action, not the next production snapshot.
+ auto work=pendingCast.Snapshot();
+ if(!work || !work->equipment || !(work->equipment->skill==buffreg::SkillKey{0,47}) || work->actor!=actor || work->sourceSkill!=source || !parameters::Ready(*work))return nullptr;
+ const auto phase=pendingCast.Phase();
+ if(phase!=Buff38PendingPhase::Preparing && phase!=Buff38PendingPhase::Accepted && phase!=Buff38PendingPhase::Casting && phase!=Buff38PendingPhase::Completing)return nullptr;
+ return new(storage) CastScope(std::move(work),actor,source,0,4,47,1);
+}
 CastScope* EnterLampRead(void* storage,Ptr actor,Ptr source,Ptr caller,int column,BuffReadKind kind){
  auto* frame=activeLamps;
  if(!frame || frame->actor!=actor)return nullptr;
@@ -513,18 +621,20 @@ CastScope* EnterAmmoDependencyRead(void* storage,Ptr actor,Ptr source,Ptr caller
  const auto work=pendingCast.Snapshot();
  if(!work || !work->equipment || work->actor!=actor)return nullptr;
  const auto key=work->equipment->skill;
- if((key.jobId!=2 && key.jobId!=5) || (key.skillId!=1 && key.skillId!=2 && key.skillId!=52))return nullptr;
+ const bool snake=key==buffreg::SkillKey{11,35};
+ if(!snake && ((key.jobId!=2 && key.jobId!=5) || (key.skillId!=1 && key.skillId!=2 && key.skillId!=52)))return nullptr;
  unsigned dependent=0;
+ if(snake && caller==0x19bb7e5 && column==0)dependent=39;
  if(caller==0x1f60835 && key.jobId==2 && (column==2 || column==3))dependent=112;
  if(caller==0x1ef0029 && key.jobId==5 && (column==2 || column==3))dependent=31;
  if(caller==0x1ef008a && key.skillId!=52 && (column==5 || column==6))dependent=114;
- const auto* expected=buffreg::FindAmmoLevelDependency({key.jobId,dependent});if(!expected)return nullptr;
+ const auto* expected=snake && dependent==39?&buffreg::SnakeSwordLevelDependency:buffreg::FindAmmoLevelDependency({key.jobId,dependent});if(!expected)return nullptr;
  const buffreg::BuffSupport* dependency=nullptr;
  if(ReadNativeBuff38CastIdentity(&IdentityBlock,actor,source,&dependency)!=NativeBuff38CastReadCode::Target || dependency!=expected)return nullptr;
  const auto old=publication.Capture();const auto* previous=frozenDependencySources;frozenDependencySources=work->equipment.get();
  Prepare(actor,source);auto selected=publication.Capture();frozenDependencySources=previous;publication.Publish(old);
  if(!selected || selected->actor!=actor || selected->sourceSkill!=source || !(selected->equipment->skill==expected->skill))return nullptr;
- return new(storage) CastScope(std::move(selected),actor,source,key.jobId,4,dependent,1);
+ return new(storage) CastScope(std::move(selected),actor,source,key.jobId,expected->specialization,dependent,1);
 }
 
 unsigned __fastcall OnAmmoWeaponKind(void* actor,void*){
@@ -537,6 +647,9 @@ unsigned __fastcall OnAmmoWeaponKind(void* actor,void*){
  return reinterpret_cast<unsigned(__thiscall*)(void*)>(ammoWeaponKindHook.bridge)(actor);
 }
 PVOID runtimeFaultHandler=nullptr;volatile LONG runtimeFaultActive=0;
+#ifdef BUFF38_ADAPTER_TEST
+unsigned testRuntimeFaults=0,testCostReads=0;
+#endif
 thread_local bool tracingRuntimeFault=false;
 volatile LONG runtimeFaultCount=0;
 LONG CALLBACK TraceRuntimeFault(EXCEPTION_POINTERS* error)noexcept{
@@ -546,6 +659,9 @@ LONG CALLBACK TraceRuntimeFault(EXCEPTION_POINTERS* error)noexcept{
  if(InterlockedIncrement(&runtimeFaultCount)>4096)return EXCEPTION_CONTINUE_SEARCH;
  tracingRuntimeFault=true;InterlockedIncrement(&runtimeFaultActive);
  __try{
+#ifdef BUFF38_ADAPTER_TEST
+  ++testRuntimeFaults;
+#endif
   const unsigned bad=r->NumberParameters>1?static_cast<unsigned>(r->ExceptionInformation[1]):0;
   NativeRuntimeLog(module,"runtime_fault",r->ExceptionCode,c->Eip,bad);
   NativeRuntimeLog(module,"runtime_fault_mod",reinterpret_cast<unsigned>(module),static_cast<unsigned>(pendingCast.Phase()),detail::stack.depth);
@@ -559,17 +675,18 @@ LONG CALLBACK TraceRuntimeFault(EXCEPTION_POINTERS* error)noexcept{
 }
 struct CostReadInvocation {void* source;void* actor;int level;Detour* entry;Ptr caller=0;};
 bool AmmoKey(buffreg::SkillKey key)noexcept{return (key.jobId==2 || key.jobId==5) && (key.skillId==1 || key.skillId==2 || key.skillId==52);}
+unsigned CostSpecialization(const std::shared_ptr<const Workset>& work)noexcept{if(work && work->equipment)for(const auto& buff:buffreg::BuffSupportConfig)if(buff.enabled && buff.skill==work->equipment->skill)return buff.specialization;return 0;}
 struct CostReadScope {
  CastScope cast;parameters::Token parameter;int level;
  AmmoCooldownValue authority{};std::uint64_t revision=0;
  CostReadScope(std::shared_ptr<const Workset> work,Ptr actor,Ptr source,int original):
-  cast(work,actor,source,work?work->equipment->skill.jobId:~0u,4,work?work->equipment->skill.skillId:0u,1),
+  cast(work,actor,source,work?work->equipment->skill.jobId:~0u,CostSpecialization(work),work?work->equipment->skill.skillId:0u,1),
   parameter(parameters::Push(work,false)),level(parameter.admitted?static_cast<int>(work->level):original){
   const auto pending=pendingCast.Snapshot();
-  if(parameter.admitted && work && work->equipment && AmmoKey(work->equipment->skill) && pending && pending->equipment && pendingCast.Token() &&
+  if(parameter.admitted && work && work->equipment && buffreg::UsesRegisteredEquipmentEvents(work->equipment->skill) && pending && pending->equipment && pendingCast.Token() &&
      work->actor==actor && work->sourceSkill==source && pending->actor==actor && pending->sourceSkill==source &&
      pending->revision==work->revision && pending->equipment->skill==work->equipment->skill){
-   authority={actor,source,work->equipment->skill,pendingCast.Token(),0,false};revision=work->revision;
+   authority={actor,source,work->equipment->skill,pendingCast.Token(),0,false,work->revision};revision=work->revision;
   }
  }
  ~CostReadScope(){parameters::End(parameter);}
@@ -607,9 +724,18 @@ CostReadScope* BeginCostRead(void* storage,const CostReadInvocation& in){
   if(detail::stack.depth){const auto& frame=detail::stack.frames[detail::stack.depth-1];if(frame.actor==actor && frame.skill==source)work=frame.work;}
   else if(activeAcceptance && activeAcceptance->actor==actor && activeAcceptance->skill==source && activeAcceptance->token==pendingCast.Token())work=pendingCast.Snapshot();
  }
- if(!work || !work->equipment || !AmmoKey(work->equipment->skill) || work->actor!=actor || work->sourceSkill!=source || !parameters::Ready(*work) || !TargetCastIdentity(actor,source))work.reset();
+ if(!work || !work->equipment || !buffreg::UsesRegisteredEquipmentEvents(work->equipment->skill) || work->actor!=actor || work->sourceSkill!=source || !parameters::Ready(*work) || !TargetCastIdentity(actor,source))work.reset();
  return new(storage) CostReadScope(std::move(work),actor,source,in.level);
 }
+struct ItemCostInvocation {void* source;void* actor;void* output;int level;unsigned maximum;Ptr caller;};
+unsigned __cdecl RunItemCostRead(void* raw){
+ const auto& in=*static_cast<const ItemCostInvocation*>(raw);
+ CostReadInvocation query{in.source,in.actor,in.level,&itemCostHook,in.caller};alignas(CostReadScope) unsigned char storage[sizeof(CostReadScope)];auto* scope=BeginCostRead(storage,query);
+ __try{reinterpret_cast<void(__thiscall*)(void*,void*,void*,int,unsigned)>(itemCostHook.bridge)(in.source,in.actor,in.output,scope->level,in.maximum);}
+ __finally{scope->~CostReadScope();}
+ return 0;
+}
+void __fastcall OnItemCost(void* source,void*,void* actor,void* output,int level,unsigned maximum){ItemCostInvocation in{source,actor,output,level,maximum,reinterpret_cast<Ptr>(_ReturnAddress())};InvokeNativeEventCastBoundary(&RunItemCostRead,&in);}
 bool TraceCostRead(const CostReadInvocation& in,const CostReadScope& scope)noexcept{
  buffreg::SkillKey key{};const Ptr actor=reinterpret_cast<Ptr>(in.actor),source=reinterpret_cast<Ptr>(in.source);
  const auto* current=parameters::Current();
@@ -622,6 +748,9 @@ bool TraceCostRead(const CostReadInvocation& in,const CostReadScope& scope)noexc
   bool stored=false;for(auto& old:seen){if(old.actor==actor && old.source==source && old.caller==in.caller)return false;if(!old.actor){old={actor,source,in.caller};stored=true;break;}}
   if(!stored)return false;
  }
+#ifdef BUFF38_ADAPTER_TEST
+ ++testCostReads;
+#endif
  const bool cd=in.entry==&ammoCooldownHook;
  NativeRuntimeLog(module,cd?"ammo_cd_query":"ammo_mp_query",in.caller,static_cast<unsigned>(scope.level),scope.parameter.admitted?1u:0u);
  NativeRuntimeLog(module,cd?"ammo_cd_source":"ammo_mp_source",key.skillId,actor,source);
@@ -758,6 +887,10 @@ unsigned RegisteredAmmoLevel(Ptr source,unsigned index,Ptr caller,Ptr origin,uns
  return work->level;
 }
 unsigned __fastcall OnNativeLevel(void* skill,void*,unsigned index){
+ if(index==1 && waveProduction && waveProduction->work && !preparing && !detail::stack.invalid && !detail::stack.overflow && detail::stack.depth){
+  const auto& frame=detail::stack.frames[detail::stack.depth-1];const auto& work=waveProduction->work;
+  if(frame.work.get()==work.get() && frame.actor==work->actor && frame.skill==work->sourceSkill && reinterpret_cast<Ptr>(skill)==work->sourceSkill && TargetCastIdentity(work->actor,work->sourceSkill))return work->level;
+ }
  if(index==1)if(const auto* work=parameters::Current()){
   const auto* dependency=work->equipment?buffreg::FindBuffFeatureDependency(work->equipment->skill):nullptr;
   Ptr current=0;
@@ -839,7 +972,7 @@ unsigned __cdecl RunCast(void* raw){
  CastScope* scope=Enter(reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(skill),scopeStorage,consumed,input.target);unsigned result=0;
  if(consumed && detail::stack.depth && !detail::stack.overflow){const auto* work=detail::stack.frames[detail::stack.depth-1].work.get();if(work)level=static_cast<int>(work->level);}
  __try{result=InvokeOriginal(reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(skill),level,input.original?input.original:castHook.bridge);}
- __finally{scope->~CastScope();if(consumed)pendingCast.EndCasting(reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(skill),consumed);}
+ __finally{if(consumed)CompleteAmmoCooldown(reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(skill),consumed,!AbnormalTermination() && scope->Used());scope->~CastScope();if(consumed)pendingCast.EndCasting(reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(skill),consumed);}
  return result;
 }
 unsigned __fastcall OnCast(void* actor,void*,void* skill,int level){
@@ -848,14 +981,27 @@ unsigned __fastcall OnCast(void* actor,void*,void* skill,int level){
 }
 unsigned __fastcall OnFemaleFighterCast(void* actor,void*,void* skill,int level){
  const auto* target=PendingTarget(reinterpret_cast<Ptr>(actor),1);
- if(target && (target->skill.skillId==30 || target->skill.skillId==31)){
+ if(target && (target->skill.skillId==30 || target->skill.skillId==31 || target->skill.skillId==36)){
   EffectInvocation in{actor,target,&femaleFighterCastHook,{reinterpret_cast<Ptr>(skill),static_cast<unsigned>(level)},2,true};return InvokeNativeEventCastBoundary(&RunInitialEffect,&in);
  }
  CastInvocation in{actor,skill,level,femaleFighterCastHook.bridge,target};
  return InvokeNativeEventCastBoundary(&RunCast,&in);
 }
 std::shared_ptr<const Workset> Select(void* self,void* actor,Ptr caller,Ptr root){return Read(reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(self),root,caller);}
+std::shared_ptr<const Workset> QigongGiveView(void* self,void* actor,int column){
+ if(!qigongGive || !qigongGive->work || column<0 || column>2 || detail::stack.invalid || detail::stack.overflow || !detail::stack.depth)return {};
+ auto& frame=detail::stack.frames[detail::stack.depth-1];const auto& w=frame.work;
+ if(!w || w.get()!=qigongGive->work || !w->equipment || !ExtraQigongKey(w->equipment->skill) || w->actor!=reinterpret_cast<Ptr>(actor) || w->sourceSkill!=reinterpret_cast<Ptr>(self) || !TargetCastIdentity(w->actor,w->sourceSkill))return {};
+ frame.readRegistered=true;return w;
+}
+CastScope* EnterQigongOwnRead(void* storage,Ptr actor,Ptr source,Ptr caller,int column){
+ if(detail::stack.depth || !((caller==0x1e939c9 && column==0) || (caller==0x1e939eb && column==3)))return nullptr;
+ auto w=pendingCast.Snapshot();if(!w)w=lateNativeEffect;
+ if(!w || !w->equipment || !(w->equipment->skill==buffreg::SkillKey{1,36}) || w->actor!=actor || w->sourceSkill!=source || !parameters::Ready(*w) || !TargetCastIdentity(actor,source))return nullptr;
+ return new(storage) CastScope(std::move(w),actor,source,1,1,36,1);
+}
 parameters::Plan FullParameterPlan(void* self,void* actor,Ptr caller,Ptr root,int column,int level){
+ auto give=QigongGiveView(self,actor,column);if(give)return parameters::QigongGiveFull(std::move(give),reinterpret_cast<Ptr>(self),level,reinterpret_cast<Ptr>(actor),column);
  auto view=Select(self,actor,caller,root);Ptr verifiedTemplate=0;
  if(!view && parameters::IsLightTemplateCall(caller,column) && detail::stack.depth && !detail::stack.invalid && !detail::stack.overflow){
   const auto& frame=detail::stack.frames[detail::stack.depth-1];Ptr global=0;
@@ -880,7 +1026,7 @@ CastScope* EnterCompletionRead(void* storage,Ptr actor,Ptr source,Ptr caller,int
  // 2011AC0 is the original shadow-effect initializer, including the native
  // request path before generic state17 notifications. Admit only its real
  // multiplier read; other skills/sites retain their existing phase gates.
- const bool shadowInitial=key==buffreg::SkillKey{4,35} && caller==0x2011bba && column==3 && kind==BuffReadKind::Simple &&
+ const bool shadowInitial=key==buffreg::SkillKey{4,35} && ((caller==0x2011bba && column==3 && kind==BuffReadKind::Simple) || (kind==BuffReadKind::Static && ((caller==0x2011c59 && column==4) || (caller==0x2011c74 && column==0) || (caller==0x2011db6 && column==3)))) &&
   (phase==Buff38PendingPhase::Preparing || phase==Buff38PendingPhase::Accepted);
  if(!shadowInitial && phase!=Buff38PendingPhase::Casting && phase!=Buff38PendingPhase::Completing)return nullptr;
  const auto* target=PendingTarget(actor,key.jobId);
@@ -889,7 +1035,7 @@ CastScope* EnterCompletionRead(void* storage,Ptr actor,Ptr source,Ptr caller,int
  case 2: case 5:
   if(phase!=Buff38PendingPhase::Completing)return nullptr;
   break;
- case 4: case 6: case 11: case 12: case 13:
+ case 1: case 4: case 6: case 7: case 11: case 12: case 13:
   break;
  default:return nullptr;
  }
@@ -901,6 +1047,8 @@ float __fastcall OnFull(void* self,void*,int column,int level,void* actor,int a,
  const Ptr caller=reinterpret_cast<Ptr>(_ReturnAddress());const Ptr root=*(reinterpret_cast<const Ptr*>(_AddressOfReturnAddress())-1);
  alignas(CastScope) unsigned char storage[sizeof(CastScope)];
  auto* completion=EnterLampRead(storage,reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(self),caller,column,BuffReadKind::Full);
+ if(!completion)completion=EnterWaveIntervalRead(storage,reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(self),caller,column);
+ if(!completion)completion=EnterQigongOwnRead(storage,reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(self),caller,column);
  if(!completion)completion=EnterAmmoDependencyRead(storage,reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(self),caller,column);
  if(!completion)completion=EnterCompletionRead(storage,reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(self),caller,column);
  const auto plan=FullParameterPlan(self,actor,caller,root,column,level);float result=0;
@@ -913,8 +1061,9 @@ float __fastcall OnFull(void* self,void*,int column,int level,void* actor,int a,
  const bool falling=detail::stack.depth && detail::stack.frames[detail::stack.depth-1].target==buffreg::SkillKey{4,131} &&
   ((caller==0x14c40c3 && column==4) || (caller==0x19d3f45 && column==0));
  if(falling){const auto* current=parameters::Current();NativeRuntimeLog(module,"falling_read",static_cast<unsigned>(column),pendingCast.Token(),plan.token.admitted && current?current->level:0);}
- __try{result=reinterpret_cast<Full>(fullHook.bridge)(reinterpret_cast<void*>(plan.self),column,plan.level,actor,a,b,c,d,e,f);if(plan.token.admitted)RememberRecordLevel(parameters::Current());}
+ __try{result=reinterpret_cast<Full>(fullHook.bridge)(reinterpret_cast<void*>(plan.self),column,plan.level,actor,a,b,c,d,e,f);if(plan.token.admitted){RememberRecordLevel(parameters::Current());MarkQigongRead(parameters::Current(),caller,column);}}
  __finally{parameters::End(plan.token);if(completion)completion->~CastScope();}
+ if(!detail::stack.depth && lateNativeEffect && ExtraQigongComplete(lateNativeEffect.get()))lateNativeEffect.reset();
  if(lateCode){unsigned bits=0;std::memcpy(&bits,&result,4);NativeRuntimeLog(module,"late_value",lateCode,0,bits);}
  if(falling){unsigned bits=0;std::memcpy(&bits,&result,4);NativeRuntimeLog(module,"falling_value",static_cast<unsigned>(column),0,bits);}
  return result;
@@ -941,6 +1090,15 @@ float __fastcall OnSimple(void* self,void*,int column,void* actor){
  if(caller==0x2011bba && column==3){unsigned bits=0;std::memcpy(&bits,&result,sizeof(bits));NativeRuntimeLog(module,"shadow_multiplier",plan.token.admitted?1u:0u,0,bits);}
  return result;
 }
+parameters::Plan StaticParameterPlan(void* self,void* actor,Ptr caller,Ptr root,int column){return parameters::Static(Select(self,actor,caller,root),reinterpret_cast<Ptr>(self),reinterpret_cast<Ptr>(actor),caller,column);}
+int __fastcall OnStaticParameter(void* self,void*,int column,void* actor){
+ const Ptr caller=reinterpret_cast<Ptr>(_ReturnAddress()),root=*(reinterpret_cast<const Ptr*>(_AddressOfReturnAddress())-1);
+ alignas(CastScope) unsigned char storage[sizeof(CastScope)];auto* completion=EnterCompletionRead(storage,reinterpret_cast<Ptr>(actor),reinterpret_cast<Ptr>(self),caller,column,BuffReadKind::Static);
+ const auto plan=StaticParameterPlan(self,actor,caller,root,column);int result=0;
+ __try{result=reinterpret_cast<StaticParameter>(staticParameterHook.bridge)(reinterpret_cast<void*>(plan.self),column,actor);if(plan.token.admitted)RememberRecordLevel(parameters::Current());}
+ __finally{parameters::End(plan.token);if(completion)completion->~CastScope();}
+ return result;
+}
 Ptr RecordActor(void* effect,buffreg::SkillKey key,Ptr caller,Ptr nativeEsi,Ptr nativeEbx,Ptr nativeEdi)noexcept{
  for(const auto& site:BuffRecordLevelSites)if(site.skill==key && site.returnAddress==caller){
   const Ptr parent=site.reg==RecordActorRegister::Esi?nativeEsi:site.reg==RecordActorRegister::Ebx?nativeEbx:nativeEdi;
@@ -952,6 +1110,11 @@ Ptr RecordActor(void* effect,buffreg::SkillKey key,Ptr caller,Ptr nativeEsi,Ptr 
  Ptr owner=0;return IdentityBlock(reinterpret_cast<Ptr>(effect)+0x24,&owner,sizeof(owner))?owner:0;
 }
 __declspec(noinline) unsigned __fastcall OnRecordCaptured(void* effect,Ptr caller,unsigned type,Ptr context,unsigned skill,unsigned level,Ptr refA,Ptr refB,Ptr nativeEsi,Ptr nativeEbx,Ptr nativeEdi,Ptr root){
+#ifdef BUFF38_ADAPTER_TEST
+ // Tests relocate complete native CALL sites into owned pages. Only the exact
+ // observed return address is translated; production has no relocation map.
+ if(caller==testRecordReturnFrom && testRecordReturnFrom)caller=testRecordReturnTo;
+#endif
  const auto& stack=detail::stack;
  if(stack.depth && !stack.overflow){const auto& frame=stack.frames[stack.depth-1];const auto view=Read(frame.actor,frame.skill,root,caller);if(view && parameters::Ready(*view) && caller==0x2081b0b && type==2 && skill==38)level=view->level;}
  const buffreg::SkillKey key{static_cast<unsigned>(context),skill};
@@ -959,13 +1122,13 @@ __declspec(noinline) unsigned __fastcall OnRecordCaptured(void* effect,Ptr calle
   Ptr actor=RecordActor(effect,key,caller,nativeEsi,nativeEbx,nativeEdi);
   // The notification decoder records metadata before recipient binding. At
   // this exact call the effect's +24 is not a caster; use the scoped sender.
-  if(caller==0x19fe5ad && (key==buffreg::SkillKey{1,30} || key==buffreg::SkillKey{1,31}) && stack.depth && !stack.overflow && !stack.invalid){
+  if(caller==0x19fe5ad && (key==buffreg::SkillKey{1,30} || key==buffreg::SkillKey{1,31} || ExtraQigongKey(key)) && stack.depth && !stack.overflow && !stack.invalid){
    const auto& frame=stack.frames[stack.depth-1];
    if(frame.target==key && frame.work && frame.actor==frame.work->actor && frame.skill==frame.work->sourceSkill)actor=frame.actor;
   }
   const auto registered=RecordedLevel(actor,key);if(registered)level=registered;
  }
- if(caller==0x19fe5ad && (key==buffreg::SkillKey{1,30} || key==buffreg::SkillKey{1,31}))NativeRuntimeLog(module,"fighter_record",skill,caller,level);
+ if(caller==0x19fe5ad && (key==buffreg::SkillKey{1,30} || key==buffreg::SkillKey{1,31} || ExtraQigongKey(key)))NativeRuntimeLog(module,"fighter_record",skill,caller,level);
  if(key==buffreg::SkillKey{4,131} && caller==0xdd051a)NativeRuntimeLog(module,"falling_record",static_cast<unsigned>(pendingCast.Phase()),pendingCast.Token(),level);
  return reinterpret_cast<Record>(recordHook.bridge)(effect,type,context,skill,level,refA,refB);
 }
@@ -993,14 +1156,14 @@ __declspec(naked) unsigned __fastcall OnRecord(void*,void*,unsigned,Ptr,unsigned
 float __fastcall OnEquipmentParameters(void* self,void*,void* actor,float value,unsigned column,unsigned job,unsigned skill,unsigned phase){
  const auto caller=reinterpret_cast<Ptr>(_ReturnAddress());
  const auto* work=parameters::NativeEnumerationCaller(caller)?parameters::ForEnumeration(reinterpret_cast<Ptr>(self),reinterpret_cast<Ptr>(actor)):nullptr;
- if(work && (caller==0x52ab694 || caller==0x528ec5b) && (!AmmoKey(work->equipment->skill) || column || job!=3 || skill!=work->equipment->skill.skillId || phase!=(caller==0x52ab694?1u:0u)))work=nullptr;
+ if(work && (caller==0x52ab694 || caller==0x528ec5b) && (!buffreg::UsesRegisteredEquipmentEvents(work->equipment->skill) || column || job!=3 || skill!=work->equipment->skill.skillId || phase!=(caller==0x52ab694?1u:0u)))work=nullptr;
  if(work)return work->equipmentParameters.native->Enumerate(reinterpret_cast<Ptr>(self),reinterpret_cast<Ptr>(actor),value,column,job,skill,phase);
  return reinterpret_cast<EquipmentParameters>(equipmentParameterHook.bridge)(self,actor,value,column,job,skill,phase);
 }
 bool TryStopBuff38Runtime()noexcept{
  if(!stopRequested)return false;
  if(preparing || activeAcceptance || detail::stack.depth || detail::stack.overflow || pendingCast.Token())return false;
- ClearPublication();pendingCast.Stop();deferredMageEffect.reset();lateNativeEffect.reset();thoughtInitial={};ClearFrenzySpeed();recordLevels.Clear();lampDisplay={};ClearAmmoCooldown();ClearNativeEventActionReplies();
+ ClearPublication();pendingCast.Stop();deferredMageEffect.reset();lateNativeEffect.reset();thoughtInitial={};qigongProgress={};ClearFrenzySpeed();recordLevels.Clear();lampDisplay={};ClearAmmoCooldown();ClearNativeEventActionReplies();
  if(nativeRuntime && !nativeRuntime->Stop())return false;
  if(runtimeFaultHandler){if(!RemoveVectoredExceptionHandler(runtimeFaultHandler))return false;runtimeFaultHandler=nullptr;}
  if(runtimeFaultActive)return false;
@@ -1008,8 +1171,9 @@ bool TryStopBuff38Runtime()noexcept{
  bool restored=StopNativeBuff38StateHooks();
  const bool iconRestored=buffIconAddHook.Restore(),mpRestored=ammoMpHook.Restore(),cooldownRestored=ammoCooldownHook.Restore(),weaponRestored=ammoWeaponKindHook.Restore();restored=restored && iconRestored && mpRestored && cooldownRestored && weaponRestored;
  const bool speedA=frenzyStatsHook.Restore(),speedB=frenzyEndHook.Restore();restored=restored && speedA && speedB;
- const bool extraA=elementalLampsHook.Restore(),extraB=demonFrenzyHook.Restore(),extraC=demonSwordHook.Restore(),extraD=fighterNoticeHook.Restore(),extraE=gunnerAmmoStateHook.Restore();
- restored=restored && extraA && extraB && extraC && extraD && extraE;
+ const bool waveRestored=waveMarkHook.Restore();restored=restored && waveRestored;
+ const bool extraA=elementalLampsHook.Restore(),extraB=demonFrenzyHook.Restore(),extraC=demonSwordHook.Restore(),extraD=fighterNoticeHook.Restore(),extraE=gunnerAmmoStateHook.Restore(),extraF=maleFighterNoticeHook.Restore();
+ restored=restored && extraA && extraB && extraC && extraD && extraE && extraF;
  const bool mageA=manaBurnEffectHook.Restore(),mageB=iceFieldEffectHook.Restore(),mageC=mageStateHook.Restore();
  restored=restored && mageA && mageB && mageC;
  const bool fighterA=maleFighterStateHook.Restore(),fighterB=femaleFighterCastHook.Restore(),falling=fallingSoulStateHook.Restore();
@@ -1020,7 +1184,7 @@ bool TryStopBuff38Runtime()noexcept{
  restored=restored && femaleA && femaleB && common;
  const bool a=acceptHook.Restore(),b=eventHook.Restore(),c=eventSetCountHook.Restore(),d=eventOwnerHook.Restore(),e=levelHook.Restore(),f=castHook.Restore(),g=recordHook.Restore(),h=simpleHook.Restore(),i=fullHook.Restore(),j=equipmentParameterHook.Restore();
  const bool replyA=actionSendHook.Restore(),replyB=actionReplySelectHook.Restore(),replyC=actionReplyApplyHook.Restore(),replyD=equipmentActionDispatchHook.Restore();
- restored=StopNativeRebuildCapture() && restored && a && b && c && d && e && f && g && h && i && j && replyA && replyB && replyC && replyD && eventSetActiveHook.Restore() && eventSlotHook.Restore();
+ restored=StopNativeRebuildCapture() && staticParameterHook.Restore() && itemCostHook.Restore() && restored && a && b && c && d && e && f && g && h && i && j && replyA && replyB && replyC && replyD && eventSetActiveHook.Restore() && eventSlotHook.Restore();
  if(!restored)return false;
  nativeRuntime.reset();nativeCodeSeeds.reset();nativePrograms={};nativeIdentityProfileMatched=false;InterlockedExchange(&running,0);NativeRuntimeLog(module,"stopped");return true;
 }
@@ -1031,7 +1195,7 @@ NativeGameMessageResult OnGameMessage(bool toggle,bool stopping)noexcept{
  try{
   if(auto work=pendingCast.Snapshot();work && !TargetCastIdentity(work->actor,work->sourceSkill))pendingCast.Cancel();
   if(deferredMageEffect && !TargetCastIdentity(deferredMageEffect->actor,deferredMageEffect->sourceSkill))deferredMageEffect.reset();
-  if(lateNativeEffect && !TargetCastIdentity(lateNativeEffect->actor,lateNativeEffect->sourceSkill))lateNativeEffect.reset();
+  if(lateNativeEffect && (!TargetCastIdentity(lateNativeEffect->actor,lateNativeEffect->sourceSkill) || ExtraQigongComplete(lateNativeEffect.get())))lateNativeEffect.reset();
   if(frenzySpeed.work && !TargetCastIdentity(frenzySpeed.work->actor,frenzySpeed.work->sourceSkill))ClearFrenzySpeed();
   if(thoughtInitial.work && !TargetCastIdentity(thoughtInitial.work->actor,thoughtInitial.work->sourceSkill))thoughtInitial={};
   if(ammoCooldown.actor && !TargetCastIdentity(ammoCooldown.actor,ammoCooldown.source))ClearAmmoCooldown();
@@ -1053,7 +1217,7 @@ UINT WindowHotkey(){
 namespace buffreg::client {
 std::uint64_t BeginBuff38Cast(std::uintptr_t actor,std::uint32_t requestedSkill,std::uintptr_t skill){
  if(stopRequested || !RegistrationSkillIdEnabled(requestedSkill) || !TargetCastIdentity(actor,skill))return 0;
- deferredMageEffect.reset();lateNativeEffect.reset();thoughtInitial={};
+ deferredMageEffect.reset();lateNativeEffect.reset();thoughtInitial={};qigongProgress={};
  if(!pendingCast.CanBegin())return 0;
  ClearAmmoCooldown();
  pendingCast.Cancel(); // A new valid attempt must not reuse an older accepted plan if preparation is empty.
@@ -1079,6 +1243,8 @@ extern "C" BOOL __cdecl ClientPatchPluginInit(){
   && ammoMpHook.Install(0x528f709,reinterpret_cast<void*>(&OnAmmoMp),6)
   && ammoCooldownHook.Install(0x19bef90,reinterpret_cast<void*>(&OnAmmoCooldown),6)
   && buffIconAddHook.Install(0x1371650,reinterpret_cast<void*>(&OnBuffIconAdd),5)
+  && staticParameterHook.Install(0x19b9f50,reinterpret_cast<void*>(&OnStaticParameter),6)
+  && itemCostHook.Install(0x19b8ae0,reinterpret_cast<void*>(&OnItemCost),6)
   && fullHook.Install(0x19be970,reinterpret_cast<void*>(&OnFull),6)
   && simpleHook.Install(0x19bfe40,reinterpret_cast<void*>(&OnSimple),6)
   && recordHook.Install(0x19fdf90,reinterpret_cast<void*>(&OnRecord),5)
@@ -1094,11 +1260,13 @@ extern "C" BOOL __cdecl ClientPatchPluginInit(){
   && actionReplyApplyHook.Install(0x22f4c39,reinterpret_cast<void*>(&OnActionReplyApplyCall),5)
   && equipmentActionDispatchHook.Install(0xea40ac,reinterpret_cast<void*>(&OnEquipmentActionDispatchCall),7)
   && eventHook.Install(0x17b2a40,reinterpret_cast<void*>(&OnEquipmentEvent),6)
+  && waveMarkHook.Install(0x2082760,reinterpret_cast<void*>(&OnWaveProduction),5)
   && elementalLampsHook.Install(0x1fabf90,reinterpret_cast<void*>(&OnElementalLamps),6)
   && frenzyStatsHook.Install(0xd54660,reinterpret_cast<void*>(&OnFrenzyStats),6)
   && frenzyEndHook.Install(0xd54b70,reinterpret_cast<void*>(&OnFrenzyEnd),6)
   && demonFrenzyHook.Install(0xd54a70,reinterpret_cast<void*>(&OnDemonFrenzy),6)
   && demonSwordHook.Install(0xd95280,reinterpret_cast<void*>(&OnDemonSword),9)
+  && maleFighterNoticeHook.Install(0x1e6ce50,reinterpret_cast<void*>(&OnMaleFighterNotice),5)
   && fighterNoticeHook.Install(0x1eeb1f0,reinterpret_cast<void*>(&OnFighterNotice),5)
   && gunnerAmmoStateHook.Install(0x1f61e00,reinterpret_cast<void*>(&OnGunnerAmmoState),5)
   && manaBurnEffectHook.Install(0x728480,reinterpret_cast<void*>(&OnManaBurnEffect),5)
@@ -1119,7 +1287,7 @@ extern "C" BOOL __cdecl ClientPatchPluginInit(){
   && acceptHook.Install(0x1314660,reinterpret_cast<void*>(&OnAccept),6)
   && InstallNativeBuff38StateHooks(&ObserveBuff38NativeState)
   && (runtimeFaultHandler=AddVectoredExceptionHandler(0,&TraceRuntimeFault))!=nullptr;
- if(!okay){if(runtimeFaultHandler){RemoveVectoredExceptionHandler(runtimeFaultHandler);runtimeFaultHandler=nullptr;}ammoWeaponKindHook.Restore();ammoMpHook.Restore();ammoCooldownHook.Restore();buffIconAddHook.Restore();frenzyStatsHook.Restore();frenzyEndHook.Restore();ClearFrenzySpeed();thoughtStartHook.Restore();thoughtEffectHook.Restore();lancerReleaseHook.Restore();auraLanceInitialHook.Restore();warCryNoticeHook.Restore();assassinCreedEffectHook.Restore();fallingSoulStateHook.Restore();elementalLampsHook.Restore();demonFrenzyHook.Restore();demonSwordHook.Restore();fighterNoticeHook.Restore();gunnerAmmoStateHook.Restore();manaBurnEffectHook.Restore();iceFieldEffectHook.Restore();mageStateHook.Restore();maleFighterStateHook.Restore();femaleFighterCastHook.Restore();swordMasterEffectHook.Restore();fiveQiEffectHook.Restore();commonAcceptHook.Restore();equipmentActionDispatchHook.Restore();eventSlotHook.Restore();eventSetActiveHook.Restore();actionSendHook.Restore();actionReplySelectHook.Restore();actionReplyApplyHook.Restore();NativeRuntimeLog(module,"hooks_rejected");StopNativeBuff38StateHooks();acceptHook.Restore();eventHook.Restore();eventSetCountHook.Restore();eventOwnerHook.Restore();levelHook.Restore();castHook.Restore();recordHook.Restore();simpleHook.Restore();fullHook.Restore();equipmentParameterHook.Restore();StopNativeRebuildCapture();nativeCodeSeeds.reset();nativePrograms={};return FALSE;}
+ if(!okay){staticParameterHook.Restore();itemCostHook.Restore();if(runtimeFaultHandler){RemoveVectoredExceptionHandler(runtimeFaultHandler);runtimeFaultHandler=nullptr;}ammoWeaponKindHook.Restore();ammoMpHook.Restore();ammoCooldownHook.Restore();buffIconAddHook.Restore();frenzyStatsHook.Restore();frenzyEndHook.Restore();ClearFrenzySpeed();thoughtStartHook.Restore();thoughtEffectHook.Restore();lancerReleaseHook.Restore();auraLanceInitialHook.Restore();warCryNoticeHook.Restore();assassinCreedEffectHook.Restore();fallingSoulStateHook.Restore();waveMarkHook.Restore();elementalLampsHook.Restore();demonFrenzyHook.Restore();demonSwordHook.Restore();maleFighterNoticeHook.Restore();fighterNoticeHook.Restore();gunnerAmmoStateHook.Restore();manaBurnEffectHook.Restore();iceFieldEffectHook.Restore();mageStateHook.Restore();maleFighterStateHook.Restore();femaleFighterCastHook.Restore();swordMasterEffectHook.Restore();fiveQiEffectHook.Restore();commonAcceptHook.Restore();equipmentActionDispatchHook.Restore();eventSlotHook.Restore();eventSetActiveHook.Restore();actionSendHook.Restore();actionReplySelectHook.Restore();actionReplyApplyHook.Restore();NativeRuntimeLog(module,"hooks_rejected");StopNativeBuff38StateHooks();acceptHook.Restore();eventHook.Restore();eventSetCountHook.Restore();eventOwnerHook.Restore();levelHook.Restore();castHook.Restore();recordHook.Restore();simpleHook.Restore();fullHook.Restore();equipmentParameterHook.Restore();StopNativeRebuildCapture();nativeCodeSeeds.reset();nativePrograms={};return FALSE;}
  nativeIdentityProfileMatched.store(true,std::memory_order_release);
  InterlockedExchange(&running,1);
  if(!StartNativeGameMessageHost(module,WindowHotkey(),&OnGameMessage,&stopRequested)){NativeRuntimeLog(module,"message_host_rejected");InterlockedExchange(&stopRequested,1);TryStopBuff38Runtime();return FALSE;}NativeRuntimeLog(module,"running");return TRUE;

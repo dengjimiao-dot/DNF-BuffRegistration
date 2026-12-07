@@ -7,6 +7,7 @@ struct BuffRecordLevelSite {SkillKey skill;std::uintptr_t returnAddress;RecordAc
 // Parent contexts pass their actual caster at +24, even before the new Buff
 // has been attached. No naked pointer scan or job-only matching is used.
 inline constexpr BuffRecordLevelSite BuffRecordLevelSites[]={
+ {{1,36},0x1e93af2,RecordActorRegister::Esi},
  {{0,38},0x2081b0b,RecordActorRegister::Esi},
  {{0,40},0x2081daf,RecordActorRegister::Esi},
  {{0,52},0x2082509,RecordActorRegister::Esi},

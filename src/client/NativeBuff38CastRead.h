@@ -53,6 +53,10 @@ inline NativeBuff38CastReadCode ReadNativeBuff38CastIdentity(NativeBuff38Identit
    if(!block(actor+0x3cf0+123*4,&value.target,4))return Code::ReadFailed;
    if(value.target==skill)selected=&DemonForceDependency;
   }
+  if(!selected && value.role[0]==11 && value.role[3]==3){
+   if(!block(actor+0x3cf0+39*4,&value.target,4))return Code::ReadFailed;
+   if(value.target==skill)selected=&SnakeSwordLevelDependency;
+  }
   if(!selected)for(const auto& link:BuffFeatureDependencies){const auto& dep=link.dependency;
    if(dep.skill.jobId!=value.role[0] || dep.specialization!=value.role[3])continue;
    if(!block(actor+0x3cf0+dep.skill.skillId*4,&value.target,4))return Code::ReadFailed;

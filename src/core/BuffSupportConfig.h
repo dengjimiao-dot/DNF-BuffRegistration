@@ -52,6 +52,9 @@ inline constexpr BuffSupport BuffSupportConfig[] = {
     {{3, 29}, 1, "元素点燃", true, BuffEquipmentEventSource::Registered},
     {{2, 2}, 4, "冰冻弹", true, BuffEquipmentEventSource::Registered},
     {{5, 2}, 4, "冰冻弹", true, BuffEquipmentEventSource::Registered},
+    {{1, 36}, 1, "烈日光辉", true, BuffEquipmentEventSource::Registered},
+    {{7, 31}, 1, "风之气息", true, BuffEquipmentEventSource::Registered},
+    {{0,47},4,"波动刻印",true,BuffEquipmentEventSource::Registered},
 };
 
 inline constexpr BuffSupport ElementalRuneDependency{{3,33},1,"圣灵符文（点燃依赖）",true};
@@ -64,10 +67,13 @@ inline const BuffSupport* FindAmmoLevelDependency(SkillKey key)noexcept{
  return nullptr;
 }
 inline bool IsAmmoLevelDependency(SkillKey key)noexcept{return FindAmmoLevelDependency(key)!=nullptr;}
+inline constexpr BuffSupport SnakeSwordLevelDependency{{11,39},3,"强化 - 蛇腹剑（狂的附加取参依赖）",true};
+inline bool IsFrozenEquipmentLevelDependency(SkillKey key)noexcept{return IsAmmoLevelDependency(key) || key==SnakeSwordLevelDependency.skill;}
 inline constexpr BuffSupport DemonForceDependency{{4,123},4,"恶魔之力（堕落之魂依赖）",true};
 struct BuffFeatureDependency {SkillKey target;BuffSupport dependency;};
 // Current Test PVF feature-skill links; internal native level inputs only.
 inline constexpr BuffFeatureDependency BuffFeatureDependencies[]={
+ {{0,47},{{0,151},4,"强化 - 波动刻印",true}},
  {{0,40},{{0,149},3,"强化 - 暴走",true}},{{0,52},{{0,150},4,"强化 - 杀意波动",true}},
  {{11,84},{{11,135},4,"强化 - 五气朝元",true}},{{11,35},{{11,241},3,"强化 - 蛇腹剑狂",true}},
  {{3,41},{{3,143},4,"强化 - 远古魔法书",true}},{{3,29},{{3,157},1,"强化 - 元素点燃",true}},
@@ -89,6 +95,7 @@ inline const BuffSupport* FindRegistrationBuff(unsigned job, unsigned grow, unsi
     }
     if(job==3 && (grow==1 || grow==17 || grow==33) && id==33)return &ElementalRuneDependency;
     if(grow==4 || grow==20 || grow==36)if(const auto* dependency=FindAmmoLevelDependency({job,id}))return dependency;
+    if(job==11 && (grow==3 || grow==19 || grow==35) && id==39)return &SnakeSwordLevelDependency;
     if(job==4 && (grow==4 || grow==20 || grow==36) && id==123)return &DemonForceDependency;
     for(const auto& link:BuffFeatureDependencies){const auto& d=link.dependency;
         if(d.skill.jobId==job && d.skill.skillId==id && (grow==d.specialization || grow==d.specialization+16 || grow==d.specialization+32))return &d;
@@ -123,7 +130,7 @@ inline bool UsesRegisteredEquipmentEvents(SkillKey skill) noexcept {
 }
 
 inline bool RegistrationSkillEnabled(SkillKey skill) noexcept {
-    if(skill==ElementalRuneDependency.skill || IsAmmoLevelDependency(skill))return true;
+    if(skill==ElementalRuneDependency.skill || IsFrozenEquipmentLevelDependency(skill))return true;
     for (const auto& buff : BuffSupportConfig)
         if (buff.enabled && buff.skill == skill) return true;
     return false;
